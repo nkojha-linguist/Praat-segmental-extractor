@@ -1,0 +1,142 @@
+# PRE-REQUISITES:
+# Tier 1 (Phoneme), Tier 2 (Word), Tier 3 (Token), Tier 4 (Gloss) 
+
+writeInfoLine: "Extracting durations, formants, intensity, pitch, and 11-point contours..."
+
+# Extract the names of the Praat objects
+thisSound$ = selected$("Sound")
+thisTextGrid$ = selected$("TextGrid")
+
+# Extract the number of intervals in the phoneme tier
+select TextGrid 'thisTextGrid$'
+numberOfPhonemes = Get number of intervals: 1  
+appendInfoLine: "There are ", numberOfPhonemes, " intervals."
+
+# Create analysis objects
+select Sound 'thisSound$'
+To Formant (burg)... 0 5 5500 0.025 50 ## Change 5500 to 5000 for males speakers
+select Sound 'thisSound$'
+To Intensity... 100 0.0
+select Sound 'thisSound$'
+To Pitch... 0 75 600
+select Sound 'thisSound$'
+To LPC (autocorrelation)... 16 0.025 0.005 50
+
+# Generate dynamic output file path
+outputPath$ = "C:\\Users\\public\\Desktop\\" + thisSound$ + ".csv"
+
+# Create the output file
+header$ = "Speaker,Time,Word,Token,Gloss,Phoneme,Duration,F1,F2,F3,F1_BW,F2_BW,F3_BW,FDisp,Intensity,RMS,F0,HNR,F0Mean,F0Mid,F0SD,F0Min,F0Max,MelF0Mean,MelF0Mid,MelF0SD,MelF0Min,MelF0Max,"
+header$ = header$ + "F0_1,F0_2,F0_3,F0_4,F0_5,F0_6,F0_7,F0_8,F0_9,F0_10,F0_11,"
+header$ = header$ + "Mel_1,Mel_2,Mel_3,Mel_4,Mel_5,Mel_6,Mel_7,Mel_8,Mel_9,Mel_10,Mel_11,"
+header$ = header$ + "F1_1,F1_2,F1_3,F1_4,F1_5,F1_6,F1_7,F1_8,F1_9,F1_10,F1_11,"
+header$ = header$ + "F2_1,F2_2,F2_3,F2_4,F2_5,F2_6,F2_7,F2_8,F2_9,F2_10,F2_11,"
+header$ = header$ + "F3_1,F3_2,F3_3,F3_4,F3_5,F3_6,F3_7,F3_8,F3_9,F3_10,F3_11"
+
+writeFileLine: "'outputPath$'", header$
+
+currentWord$ = ""
+phonemePosition = 0
+
+for thisInterval from 1 to numberOfPhonemes
+    select TextGrid 'thisTextGrid$'
+    thisPhoneme$ = Get label of interval: 1, thisInterval
+
+    if thisPhoneme$ != ""
+        thisPhonemeStartTime = Get start point: 1, thisInterval
+        thisPhonemeEndTime   = Get end point:   1, thisInterval
+        duration = (thisPhonemeEndTime - thisPhonemeStartTime) * 1000
+        midpoint = thisPhonemeStartTime + (thisPhonemeEndTime - thisPhonemeStartTime) / 2
+
+        # Get TextGrid labels
+        thisWordInterval = Get interval at time: 2, midpoint
+        thisWord$ = Get label of interval: 2, thisWordInterval
+        thisTokenInterval = Get interval at time: 3, midpoint
+        thisToken$ = Get label of interval: 3, thisTokenInterval
+        thisGlossInterval = Get interval at time: 4, midpoint
+        thisGloss$ = Get label of interval: 4, thisGlossInterval
+    
+        if thisWord$ != currentWord$
+            currentWord$ = thisWord$
+            phonemePosition = 1
+        else
+            phonemePosition += 1
+        endif
+
+        # Standard measurements at midpoint
+        select Formant 'thisSound$'
+        f1 = Get value at time... 1 midpoint Hertz Linear
+        f2 = Get value at time... 2 midpoint Hertz Linear
+        f3 = Get value at time... 3 midpoint Hertz Linear
+        f1_bw = Get bandwidth at time... 1 midpoint Hertz Linear
+        f2_bw = Get bandwidth at time... 2 midpoint Hertz Linear
+        f3_bw = Get bandwidth at time... 3 midpoint Hertz Linear
+        fDisp = ((f2 - f1) + (f3 - f2)) / 2
+
+        select Intensity 'thisSound$'
+        intensity = Get value at time... midpoint Cubic
+
+        select Sound 'thisSound$'
+        rms = Get root-mean-square... thisPhonemeStartTime thisPhonemeEndTime
+
+        select Pitch 'thisSound$'
+        f0 = Get value at time... midpoint Hertz Linear
+        f0Mean = Get mean... thisPhonemeStartTime thisPhonemeEndTime Hertz
+        f0SD   = Get standard deviation... thisPhonemeStartTime thisPhonemeEndTime Hertz
+        f0Min  = Get minimum... thisPhonemeStartTime thisPhonemeEndTime Hertz Parabolic
+        f0Max  = Get maximum... thisPhonemeStartTime thisPhonemeEndTime Hertz Parabolic
+        
+        melF0Mean = hertzToMel(f0Mean)
+        melF0Mid  = hertzToMel(f0)
+        melF0SD   = hertzToMel(f0SD)
+        melF0Min  = hertzToMel(f0Min)
+        melF0Max  = hertzToMel(f0Max)
+
+        select Sound 'thisSound$'
+        To Harmonicity (ac)... 0.01 75 0.1 3.0
+        hnr = Get value at time... midpoint Cubic
+        Remove
+
+        # --- 11-Point Contour Extraction (Pitch and Formants) ---
+        f0Points$ = ""
+        melF0Points$ = ""
+        f1Points$ = ""
+        f2Points$ = ""
+        f3Points$ = ""
+    
+        for i from 0 to 10
+            timePoint = thisPhonemeStartTime + (i / 10.0) * (thisPhonemeEndTime - thisPhonemeStartTime)
+            
+            # Extract Pitch
+            select Pitch 'thisSound$'
+            f0_at_point = Get value at time... timePoint Hertz Linear
+            if f0_at_point = undefined
+                f0Points$ = f0Points$ + "," + "--"
+                melF0Points$ = melF0Points$ + "," + "--"
+            else
+                f0Points$ = f0Points$ + "," + string$(f0_at_point)
+                melF0Points$ = melF0Points$ + "," + string$(hertzToMel(f0_at_point))
+            endif
+
+            # Extract Formants
+            select Formant 'thisSound$'
+            f1_p = Get value at time... 1 timePoint Hertz Linear
+            f2_p = Get value at time... 2 timePoint Hertz Linear
+            f3_p = Get value at time... 3 timePoint Hertz Linear
+            
+            f1Points$ = f1Points$ + "," + string$(f1_p)
+            f2Points$ = f2Points$ + "," + string$(f2_p)
+            f3Points$ = f3Points$ + "," + string$(f3_p)
+        endfor
+
+        # Save results
+        appendFileLine: "'outputPath$'", 
+            ...thisSound$, ",", midpoint, ",", thisWord$, ",", thisToken$, ",", thisGloss$, ",", thisPhoneme$, ",", 
+            ...duration, ",", f1, ",", f2, ",", f3, ",", f1_bw, ",", f2_bw, ",", f3_bw, ",", fDisp, ",", 
+            ...intensity, ",", rms, ",", f0, ",", hnr, ",", f0Mean, ",", f0, ",", f0SD, ",", f0Min, ",", f0Max, ",",
+            ...melF0Mean, ",", melF0Mid, ",", melF0SD, ",", melF0Min, ",", melF0Max, 
+            ...f0Points$, melF0Points$, f1Points$, f2Points$, f3Points$
+    endif
+endfor
+
+appendInfoLine: newline$, "Processing complete! File saved to Desktop."
